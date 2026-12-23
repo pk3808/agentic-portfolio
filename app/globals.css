@@ -86,6 +86,16 @@ body {
   }
 }
 
+@keyframes orbFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
 .animate-aurora-a {
   animation: auroraDriftA 18s ease-in-out infinite;
 }
@@ -108,4 +118,8 @@ body {
 
 .animate-wave-flow {
   animation: waveFlow 6s ease-in-out infinite;
+}
+
+.animate-orb-float {
+  animation: orbFloat 5.5s ease-in-out infinite;
 }

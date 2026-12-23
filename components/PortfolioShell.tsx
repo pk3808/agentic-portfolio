@@ -50,28 +50,55 @@ export function PortfolioShell() {
   const [lens, setLens] = useState<AudienceLens>("recruiter");
   const [agentState, setAgentState] = useState<AgentState>("idle");
   const [input, setInput] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [activeProject, setActiveProject] = useState<ProjectItem | null>(null);
   const [expandedSource, setExpandedSource] = useState<KnowledgeSource | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+  const turnCounterRef = useRef(0);
   const streamTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const retrieveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
   const isWorkspace = turns.length > 0;
 
-  // Cmd+K / Ctrl+K shortcut to focus command bar
+  // Cmd+K / Ctrl+K shortcut to focus bottom search bar & show options
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         inputRef.current?.focus();
+        setSearchOpen(true);
+      } else if (e.key === "Escape") {
+        setSearchOpen(false);
+        inputRef.current?.blur();
+        if (input.trim().length === 0 && turns.length === 0) {
+          setAgentState("idle");
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [input, turns.length]);
+
+  // Close search options popover when clicking outside
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(e.target as Node)
+      ) {
+        setSearchOpen(false);
+        if (input.trim().length === 0 && turns.length === 0) {
+          setAgentState("idle");
+        }
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [input, turns.length]);
 
   // Cleanup timers on unmount
   useEffect(() => {
@@ -90,10 +117,19 @@ export function PortfolioShell() {
 
   const handleInputChange = (value: string) => {
     setInput(value);
-    if (agentState === "idle" && value.trim().length > 0) {
+    if (value.trim().length > 0) {
       setAgentState("listening");
-    } else if (agentState === "listening" && value.trim().length === 0) {
+    } else if (searchOpen) {
+      setAgentState("listening");
+    } else {
       setAgentState("idle");
+    }
+  };
+
+  const handleSearchFocus = () => {
+    setSearchOpen(true);
+    if (agentState === "idle") {
+      setAgentState("listening");
     }
   };
 
@@ -105,10 +141,12 @@ export function PortfolioShell() {
     if (retrieveTimerRef.current) clearTimeout(retrieveTimerRef.current);
 
     setInput("");
+    setSearchOpen(false);
     setExpandedSource(null);
     setAgentState("retrieving");
 
-    const turnId = `turn-${Date.now()}`;
+    turnCounterRef.current += 1;
+    const turnId = `turn-${turnCounterRef.current}`;
     const result = retrieveMockRagResponse(query, lens);
 
     setTurns((prev) => [
@@ -160,6 +198,7 @@ export function PortfolioShell() {
     setTurns([]);
     setActiveProject(null);
     setExpandedSource(null);
+    setSearchOpen(false);
     setAgentState("idle");
     setInput("");
   };
@@ -171,14 +210,14 @@ export function PortfolioShell() {
         ? "Synthesizing response..."
         : agentState === "listening"
           ? "Listening..."
-          : `Indexed ${PROFILE.indexedDocsCount} docs • Ready`;
+          : `${PROFILE.role} • Ready`;
 
   return (
     <div className="relative flex min-h-screen flex-col justify-between">
       <ReactiveBackdrop state={agentState} />
 
       {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#06070b]/65 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#06070b]/45 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
           {/* Left: Identity or Back button */}
           <div className="flex items-center gap-3">
@@ -265,140 +304,133 @@ export function PortfolioShell() {
 
       {/* Main Content */}
       {!isWorkspace ? (
-        /* ================= LANDING STATE ================= */
-        <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center px-4 py-5 sm:px-6">
-          {/* 3D Luminous Orb Hero */}
-          <div className="relative flex flex-col items-center">
-            <LuminousOrb state={agentState} size={144} showWaves />
+        /* ================= PURE ORB LANDING STATE ================= */
+        <main className="relative mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-between px-4 py-8 sm:px-6">
+          {/* Top spacer for vertical optical centering */}
+          <div className="h-2" />
 
-            {/* Live Orb Status */}
-            <div className="mt-2.5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 backdrop-blur-md">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  agentState === "idle"
-                    ? "bg-emerald-400"
-                    : "animate-ping bg-cyan-400"
-                }`}
-              />
-              <span className="font-mono text-[11px] text-zinc-300">
-                {statusLabel}
-              </span>
-            </div>
-          </div>
-
-          {/* Headline & Positioning */}
-          <div className="mt-4 max-w-2xl text-center">
-            <p className="font-mono text-xs tracking-wide text-cyan-300/90">
-              {PROFILE.availability}
-            </p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-5xl sm:leading-[1.1]">
-              {PROFILE.headline}
-            </h1>
-            <p className="mt-2.5 text-sm leading-relaxed text-zinc-400 sm:text-base">
-              {PROFILE.subheadline}
-            </p>
-          </div>
-
-          {/* Command Bar */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              submitQuery(input);
-            }}
-            className="mt-6 w-full max-w-2xl"
+          {/* Centerpiece: Floating 3D Luminous Orb */}
+          <div
+            className={`flex flex-col items-center justify-center transition-all duration-500 ease-out ${
+              searchOpen ? "-translate-y-16 scale-90" : "translate-y-0 scale-100"
+            }`}
           >
-            <div className="group relative flex items-center rounded-2xl border border-white/12 bg-white/[0.04] p-1.5 shadow-[0_0_40px_rgba(0,0,0,0.45)] backdrop-blur-xl transition focus-within:border-cyan-400/50 focus-within:bg-white/[0.06]">
-              <Terminal className="ml-3 h-4 w-4 shrink-0 text-zinc-400 group-focus-within:text-cyan-300" />
-              <input
-                ref={inputRef}
-                type="text"
-                value={input}
-                onChange={(e) => handleInputChange(e.target.value)}
-                placeholder="Ask about my projects, RAG architecture, or experience..."
-                className="w-full bg-transparent px-3 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
-              />
-              <div className="flex items-center gap-2 pr-1">
-                <kbd className="hidden items-center gap-0.5 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 sm:inline-flex">
-                  <Command className="h-2.5 w-2.5" />K
-                </kbd>
-                <button
-                  type="submit"
-                  aria-label="Ask agent"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white text-zinc-950 transition hover:bg-cyan-200 disabled:opacity-40"
-                >
-                  <ArrowUp className="h-4 w-4" />
-                </button>
-              </div>
+            <div className="animate-orb-float">
+              <LuminousOrb state={agentState} size={184} showWaves />
             </div>
-          </form>
 
-          {/* Audience-aware Starter Chips */}
-          <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
-            {LENS_PROMPTS[lens].map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() => submitQuery(prompt)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-xs text-zinc-300 backdrop-blur-md transition hover:border-cyan-400/35 hover:bg-white/[0.07] hover:text-white"
-              >
-                <Sparkles className="h-3 w-3 text-cyan-400/80" />
-                <span>{prompt}</span>
-              </button>
-            ))}
+            <div className="mt-5 flex flex-col items-center text-center">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1 backdrop-blur-md">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    agentState === "idle"
+                      ? "bg-emerald-400"
+                      : "animate-ping bg-cyan-400"
+                  }`}
+                />
+                <span className="font-mono text-[11px] text-zinc-300">
+                  {statusLabel}
+                </span>
+              </div>
+              <p className="mt-3 text-xs tracking-wide text-zinc-400">
+                {PROFILE.availability}
+              </p>
+            </div>
           </div>
 
-          {/* Compact Selected Work Strip */}
-          <section className="mt-8 w-full">
-            <div className="mb-3 flex items-center justify-between px-1">
-              <span className="font-mono text-[11px] tracking-wider text-zinc-400 uppercase">
-                Selected Work — Click to explore with agent
-              </span>
-              <span className="font-mono text-[11px] text-zinc-500">
-                01 — 03
-              </span>
-            </div>
+          {/* Bottom Docked Search Bar + Click-to-Open Search Options */}
+          <div ref={searchContainerRef} className="relative w-full max-w-xl pb-2">
+            {/* Floating Search Options Popover */}
+            {searchOpen && (
+              <div className="absolute right-0 bottom-full left-0 mb-3 overflow-hidden rounded-2xl border border-white/12 bg-[#0a0d16]/90 p-3 shadow-[0_20px_60px_rgba(0,0,0,0.75)] backdrop-blur-2xl">
+                <div className="mb-2 flex items-center justify-between px-2">
+                  <span className="font-mono text-[10px] tracking-wider text-zinc-400 uppercase">
+                    Suggested for {lens}
+                  </span>
+                  <span className="font-mono text-[10px] text-zinc-500">
+                    Esc to close
+                  </span>
+                </div>
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              {PROJECTS.map((project) => (
-                <button
-                  key={project.id}
-                  type="button"
-                  onClick={() =>
-                    submitQuery(`Walk me through ${project.title} and its architecture`)
-                  }
-                  className="group flex flex-col justify-between rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-left backdrop-blur-xl transition duration-300 hover:-translate-y-0.5 hover:border-cyan-400/35 hover:bg-white/[0.055]"
-                >
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[11px] text-cyan-300/80">
-                        {project.index} / {project.year}
-                      </span>
-                      <span className="font-mono text-[10px] text-zinc-500 transition group-hover:text-cyan-300">
-                        Inspect →
-                      </span>
-                    </div>
-                    <h2 className="mt-2 text-sm font-semibold text-white">
-                      {project.title}
-                    </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-                      {project.outcome}
-                    </p>
+                {/* Audience-aware prompts */}
+                <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                  {LENS_PROMPTS[lens].map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => submitQuery(prompt)}
+                      className="flex items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-zinc-200 transition hover:bg-white/[0.07] hover:text-white"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-400/85" />
+                      <span className="truncate">{prompt}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Quick-jump Projects */}
+                <div className="mt-2.5 border-t border-white/[0.07] pt-2.5">
+                  <div className="mb-1.5 px-2 font-mono text-[10px] tracking-wider text-zinc-500 uppercase">
+                    Explore Shipped Work
                   </div>
-
-                  <div className="mt-4 flex flex-wrap gap-1.5">
-                    {project.stack.slice(0, 3).map((tech) => (
-                      <span
-                        key={tech}
-                        className="rounded-md border border-white/[0.08] bg-black/30 px-2 py-0.5 font-mono text-[10px] text-zinc-300"
+                  <div className="flex flex-wrap gap-1.5 px-1">
+                    {PROJECTS.map((project) => (
+                      <button
+                        key={project.id}
+                        type="button"
+                        onClick={() =>
+                          submitQuery(
+                            `Walk me through ${project.title} and its architecture`
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-zinc-300 transition hover:border-cyan-400/40 hover:bg-cyan-500/10 hover:text-white"
                       >
-                        {tech}
-                      </span>
+                        <span className="font-mono text-[10px] text-cyan-300/80">
+                          {project.index}
+                        </span>
+                        <span>{project.title}</span>
+                      </button>
                     ))}
                   </div>
-                </button>
-              ))}
-            </div>
-          </section>
+                </div>
+              </div>
+            )}
+
+            {/* Bottom Search Input */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                submitQuery(input);
+              }}
+            >
+              <div
+                onClick={handleSearchFocus}
+                className="group relative flex cursor-text items-center rounded-2xl border border-white/14 bg-white/[0.045] p-1.5 shadow-[0_12px_45px_rgba(0,0,0,0.55)] backdrop-blur-xl transition focus-within:border-cyan-400/55 focus-within:bg-white/[0.07]"
+              >
+                <Terminal className="ml-3 h-4 w-4 shrink-0 text-zinc-400 group-focus-within:text-cyan-300" />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={input}
+                  onFocus={handleSearchFocus}
+                  onChange={(e) => handleInputChange(e.target.value)}
+                  placeholder="Ask my agent anything..."
+                  className="w-full bg-transparent px-3 py-2.5 text-sm text-white placeholder:text-zinc-400 focus:outline-none"
+                />
+                <div className="flex items-center gap-2 pr-1">
+                  <kbd className="hidden items-center gap-0.5 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 sm:inline-flex">
+                    <Command className="h-2.5 w-2.5" />K
+                  </kbd>
+                  <button
+                    type="submit"
+                    aria-label="Ask agent"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white text-zinc-950 transition hover:bg-cyan-200 disabled:opacity-40"
+                  >
+                    <ArrowUp className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
         </main>
       ) : (
         /* ================= ACTIVE WORKSPACE STATE ================= */
